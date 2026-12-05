@@ -52,16 +52,21 @@ public sealed class PlaytestLibraryTests
     {
         var f = new FixtureStore(); // No media/ACK claims, just the uploaded failure log.
         f.Add("log", 0, System.Text.Encoding.UTF8.GetBytes("ordinary log line\n" +
-            RecordingDiagnostics.FailureLogPrefix + "audio_format_unsupported\n" +
+            RecordingDiagnostics.FailureLogPrefix + "native_initialization_failed\n" +
+            RecordingDiagnostics.StartupLogPrefix + "native_initialization_failed|2|57|0|0|0||\n" +
+            RecordingDiagnostics.StartupLogPrefix + "native_initialization_failed|3|57|0|0|0||Bearer fake-private-test-value\n" +
+            RecordingDiagnostics.StartupLogPrefix + "audio_format_unsupported|3|57|0|0|0||\n" +
             RecordingDiagnostics.FailureLogPrefix + "Bearer fake-private-test-value\n"));
         var output = Path.Combine(root, "failure");
         var result = await new PlaytestLibrary(f, new FixtureProbe(), new Converter())
             .DownloadAsync(FixtureStore.Id, output, _ => { }, default, includeVideo);
-        Assert.That(result.FailureCode, Is.EqualTo("audio_format_unsupported"));
+        Assert.That(result.FailureCode, Is.EqualTo("native_initialization_failed"));
+        Assert.That(result.StartupDiagnostics, Does.StartWith("GStreamer initialized at 57 ms").And.Contain("SDK accepted video unknown, audio unknown"));
         Assert.That(result.Parts, Is.Empty); Assert.That(f.MediaReads, Is.Zero);
         Assert.That(result.Status, Is.EqualTo(includeVideo ? "no_video" : "logs_downloaded"));
         var saved = JsonSerializer.Deserialize<PlaytestDownload>(await File.ReadAllTextAsync(Path.Combine(output, "playtest.json")), Playkitu.Issuer.Wire.Json)!;
         Assert.That(saved.FailureCode, Is.EqualTo(result.FailureCode));
+        Assert.That(saved.StartupDiagnostics, Is.EqualTo(result.StartupDiagnostics));
     }
 
     [TestCase("[playkitu-recording-failure-v1] native_startup_timeout", "native_startup_timeout")]
@@ -204,7 +209,8 @@ public sealed class PlaytestLibraryTests
     [Test] public async Task LocalHttpBrowserListsDownloadsSupportsRangeAndBlocksCrossSiteRequests()
     {
         var f = new FixtureStore(); f.Ready();
-        string uploadedLog = "Uploaded log contents\n" + RecordingDiagnostics.FailureLogPrefix + "native_startup_timeout\n";
+        string uploadedLog = "Uploaded log contents\n" + RecordingDiagnostics.FailureLogPrefix + "native_startup_timeout\n"
+            + RecordingDiagnostics.StartupLogPrefix + "native_startup_timeout|4|270|0|0|0||\n";
         f.Add("log", 3, System.Text.Encoding.UTF8.GetBytes(uploadedLog));
         var lib = new PlaytestLibrary(f, new FixtureProbe(), new Converter());
         using var stop = new CancellationTokenSource(); var ready = new TaskCompletionSource<string>();
@@ -240,6 +246,7 @@ public sealed class PlaytestLibraryTests
             var job = finishedJobs.RootElement[0];
             Assert.That(job.GetProperty("progressAt").GetDateTimeOffset(), Is.GreaterThanOrEqualTo(job.GetProperty("createdAt").GetDateTimeOffset()));
             Assert.That(finishedJobs.RootElement[0].GetProperty("result").GetProperty("failureCode").GetString(), Is.EqualTo("native_startup_timeout"));
+            Assert.That(job.GetProperty("result").GetProperty("startupDiagnostics").GetString(), Does.Contain("entering PLAYING at 270 ms"));
             using var media = new HttpRequestMessage(HttpMethod.Get, $"media/{id}/0/preview"); media.Headers.Range = new(1, 2);
             using var response = await http.SendAsync(media);
             Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.PartialContent));
@@ -249,7 +256,7 @@ public sealed class PlaytestLibraryTests
             using var log = new StreamReader(archive.GetEntry("logs-000003.log")!.Open());
             Assert.That(await log.ReadToEndAsync(), Is.EqualTo(uploadedLog));
             using var notes = new StreamReader(archive.GetEntry("download-notes.txt")!.Open());
-            Assert.That(await notes.ReadToEndAsync(), Does.Contain("Recorder failure code: native_startup_timeout"));
+            Assert.That(await notes.ReadToEndAsync(), Does.Contain("Recorder failure code: native_startup_timeout").And.Contain("entering PLAYING at 270 ms"));
         } finally { stop.Cancel(); try { await server; } catch (OperationCanceledException) { } }
     }
 }

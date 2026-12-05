@@ -55,6 +55,28 @@ namespace Playkitu.Tests
                 factory.Runner.Hold = false;
             } finally { Object.DestroyImmediate(go); }
         }
+        [Test] public void NativeStartupFailureAddsAllowlistedStartupDetailsBeforeDrain()
+        {
+            var factory = new Factory { Native = new Native { AllowRelease = 1 } };
+            var go = new GameObject("offline native startup report");
+            try {
+                var host = go.AddComponent<PlaykituRecorder>(); Set(host, "clock", factory.Clock);
+                Assert.That(host.Begin(true, false, factory, RecordingProfile.Standard().Freeze(), ".", "startup-report"), Is.True);
+                var controller = (RecordingController)Get(host, "controller");
+                for (int i = 0; i < 20 && controller.Uploader == null; i++) { factory.Clock.Seconds += .01; Tick(host); }
+                Assert.That(controller.Uploader, Is.Not.Null);
+                var runner = (NativeRecordingRunner)controller.Runner;
+                Property(runner, "StartupPhase", (uint?)2);
+                Property(runner, "StartupPhaseElapsedMs", (uint?)57);
+                Property(runner, "SdkAcceptedVideo", (ulong?)0);
+                Property(runner, "Error", "native_initialization_failed");
+                host.Stop(); host.Stop();
+                var bytes = (byte[])Get(controller.Uploader, "log");
+                var text = Encoding.UTF8.GetString(bytes, 0, (int)Get(controller.Uploader, "logLength"));
+                Assert.That(text, Is.EqualTo("\n" + RecordingDiagnostics.FailureLogPrefix + "native_initialization_failed\n"
+                    + RecordingDiagnostics.StartupLogPrefix + "native_initialization_failed|2|57|0|0|0|0|\n"));
+            } finally { Object.DestroyImmediate(go); }
+        }
         [Test] public void CaptureFailureTakesPriorityAndNormalStopDoesNotReportCancellation()
         {
             var factory = new Factory(); var go = new GameObject("offline capture failure code");

@@ -11,8 +11,10 @@ their logs. Chunks remain separate and missing records are not silently repaired
 
 Updated recorder clients append a finite failure code to the existing diagnostic
 log channel when capture/native startup fails. Recording downloads and log-only
-downloads show its explanation and exact code in the library; saved results and
-the logs ZIP's download-notes.txt retain the code. Ordinary native cancellation
+downloads show its explanation, code and available startup details in the library.
+Saved results and the logs ZIP's download-notes.txt retain them. Startup details
+include the last observed native milestone, elapsed time, readiness, and input
+and SDK video/audio counts. Ordinary native cancellation
 on End/quit is not a failure. Unknown exception/credential text is never used as
 a code. Older recordings may have no report: absence of a code is not evidence
 that capture worked. Reports remain best effort under the existing upload limits;

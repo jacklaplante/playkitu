@@ -72,13 +72,18 @@ After consent and admission, recorder failures also append a small
 upload channel. This is explicit recorder evidence, not an Editor/Player.log
 file scrape. Specific capture/native failures take precedence over generic
 startup failure; expected cancellation during normal End/quit is excluded.
+When a native runner exists, the same upload includes a versioned startup
+report with the last observed native milestone and elapsed time, input readiness,
+and observed input and SDK video/audio counts. An unobserved SDK count stays
+unknown. The milestone identifies the last reported stage, which can precede
+the actual failure.
 The shared `RecordingDiagnostics` allowlist sanitizes producer values and validates
 library reads, so exceptions, credentials and the full local health snapshot are
 not uploaded through this report. Delivery uses existing bounded log budgets and
 shutdown; failure before admission or after uploads end may remain local only.
-The [owner library](../tools/download/README.md) displays the explanation/code
-after a recording or log-only download. Existing recordings cannot gain missing
-historical failure codes.
+The [owner library](../tools/download/README.md) displays the explanation, code
+and available startup details after a recording or log-only download. The report
+requires a client with this instrumentation.
 
 ## Steam ownership
 

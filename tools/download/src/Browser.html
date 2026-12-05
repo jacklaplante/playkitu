@@ -49,6 +49,10 @@ function renderJob(){
  const selectedJobs=[...jobs].reverse().filter(j=>j.sessionId===selected.sessionId);
  current=selectedJobs.find(j=>j.result?.includesVideo!==false)||selectedJobs[0]||null;
  const logJob=selectedJobs.find(j=>j.result?.logs?.length);
+ const report=selectedJobs.find(j=>j.result?.failureCode)?.result;
+ const failure=report?.failureCode;
+ $('recordingFailure').classList.toggle('hidden',!failure);
+ $('recordingFailure').textContent=failure?[(failureMessages[failure]||'The recorder reported a failure.')+' ['+failure+']',report.startupDiagnostics].filter(Boolean).join(' '):'';
  $('saveLogs').classList.toggle('hidden',!logJob);
  $('logCount').textContent=logJob?logJob.result.logs.length+' log chunks':'';
  if(logJob)$('saveLogs').href='logs/'+logJob.id;
@@ -59,9 +63,6 @@ function renderJob(){
  if(!current||!current.finished)return;
  const key=current.id+':'+current.result.status+':'+current.result.parts.length;
  if(lastResult===key)return;lastResult=key;
- const failure=current.result.failureCode;
- $('recordingFailure').classList.toggle('hidden',!failure);
- $('recordingFailure').textContent=failure?(failureMessages[failure]||'The recorder reported a failure.')+' ['+failure+']':'';
  $('diagnostics').classList.toggle('hidden',!current.result.issues.length);
  $('issues').textContent=current.result.issues.map(x=>messages[x]||x.replaceAll('_',' ')).join('\n');
  $('parts').replaceChildren();

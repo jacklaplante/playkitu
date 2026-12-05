@@ -153,12 +153,16 @@ namespace Playkitu.Gameplay
             if (code == null) return;
             code = RecordingDiagnostics.SafeError(code);
             if (code == lastReportedFailure) return;
-            // Append directly to the existing consented, bounded log upload path,
-            // not Unity's log callback (which may already be unsubscribed). Only
-            // a finite safe code is serialized, never an exception or full health
-            // snapshot. Retry a full log buffer on a later Update without marking
-            // undelivered evidence as sent. The leading newline fences partial logs.
-            if (controller.Uploader.AppendLog(Encoding.UTF8.GetBytes("\n" + RecordingDiagnostics.FailureLogPrefix + code + "\n")))
+            // Keep the original marker for older libraries. Append both lines
+            // together so the details stay paired with their failure in the
+            // consented log upload. Retry a full log buffer on a later Update.
+            string report = "\n" + RecordingDiagnostics.FailureLogPrefix + code + "\n";
+            if (controller.Runner is NativeRecordingRunner) {
+                var media = ReadMedia();
+                report += RecordingDiagnostics.StartupLogLine(code, media.NativeStartupPhase, media.NativeStartupPhaseElapsedMs,
+                    media.InputReady, media.AcceptedVideo, media.AcceptedAudio, media.SdkAcceptedVideo, media.SdkAcceptedAudio) + "\n";
+            }
+            if (controller.Uploader.AppendLog(Encoding.UTF8.GetBytes(report)))
                 lastReportedFailure = code;
         }
         private void OnEnable() { Application.wantsToQuit += WantsToQuit; }

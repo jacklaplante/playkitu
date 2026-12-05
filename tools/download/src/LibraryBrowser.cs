@@ -177,6 +177,7 @@ public static class LibraryBrowser
                 await using var writer = new StreamWriter(notes.Open());
                 await writer.WriteAsync("Uploaded log chunks; missing records are not reconstructed.\n"
                     + (job.Result.FailureCode is null ? "" : "Recorder failure code: " + job.Result.FailureCode + "\n")
+                    + (job.Result.StartupDiagnostics is null ? "" : job.Result.StartupDiagnostics + "\n")
                     + string.Join("\n", job.Result.Issues));
               }
               archive.Position = 0;

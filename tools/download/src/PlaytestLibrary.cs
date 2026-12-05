@@ -20,6 +20,7 @@ public sealed class PlaytestDownload
     public List<RecordingLog> Logs { get; set; } = [];
     public bool IncludesVideo { get; set; } = true;
     public string? FailureCode { get; set; }
+    public string? StartupDiagnostics { get; set; }
 }
 public interface IPlaybackConverter { Task<bool> ConvertAsync(string input, string output, CancellationToken ct); }
 
@@ -134,10 +135,15 @@ public sealed class PlaytestLibrary(IReadStore store, IMediaProbe probe, IPlayba
                     var file = LogFile(output, relative);
                     // MetadataCatalog verified the receipt/hash before exposing
                     // these bounded log bytes. Interpret only the canonical finite
-                    // failure marker; ordinary log/exception text remains opaque.
+                    // failure report; ordinary log/exception text remains opaque.
                     foreach (var line in await File.ReadAllLinesAsync(file, ct)) {
                         var failure = RecordingDiagnostics.ReadFailureLogLine(line);
-                        if (failure is not null) result.FailureCode = failure;
+                        if (failure is not null) {
+                            if (failure != result.FailureCode) result.StartupDiagnostics = null;
+                            result.FailureCode = failure;
+                        }
+                        var startup = RecordingDiagnostics.ReadStartupLogLine(line, result.FailureCode);
+                        if (startup is not null) result.StartupDiagnostics = startup;
                     }
                     result.Logs.Add(new(relative, log.Sequence, log.Raw.Bytes));
                 }

@@ -1,3 +1,6 @@
+using System;
+using System.Globalization;
+
 #nullable disable
 namespace Playkitu.Client
 {
@@ -5,6 +8,7 @@ namespace Playkitu.Client
     public static class RecordingDiagnostics
     {
         public const string FailureLogPrefix = "[playkitu-recording-failure-v1] ";
+        public const string StartupLogPrefix = "[playkitu-recording-startup-v1] ";
 
         // This same finite vocabulary is linked into the owner library. A marker
         // is diagnostic evidence supplied by the client, never an access decision.
@@ -14,6 +18,54 @@ namespace Playkitu.Client
             if (line == null || !line.StartsWith(FailureLogPrefix, System.StringComparison.Ordinal)) return null;
             string code = line.Substring(FailureLogPrefix.Length);
             return code.Length <= 64 && code != "active" && code != "pending" && SafeError(code) == code ? code : null;
+        }
+
+        // Keep startup details on the existing log channel. The fixed fields
+        // contain only milestones, readiness and counters. Empty fields mean
+        // unobserved values. Device strings and health JSON stay local.
+        public static string StartupLogLine(string failure, uint? phase, uint? phaseElapsedMs, bool inputReady,
+            ulong acceptedVideo, ulong acceptedAudio, ulong? sdkAcceptedVideo, ulong? sdkAcceptedAudio) =>
+            FormattableString.Invariant($"{StartupLogPrefix}{SafeError(failure)}|{phase}|{phaseElapsedMs}|{(inputReady ? 1 : 0)}|{acceptedVideo}|{acceptedAudio}|{sdkAcceptedVideo}|{sdkAcceptedAudio}");
+
+        public static string ReadStartupLogLine(string line, string failure)
+        {
+            if (failure == null || line == null || line.Length > 256 || !line.StartsWith(StartupLogPrefix, StringComparison.Ordinal)) return null;
+            var fields = line.Substring(StartupLogPrefix.Length).Split('|');
+            if (fields.Length != 8 || fields[0] != failure || SafeError(failure) != failure
+                || (fields[3] != "0" && fields[3] != "1")
+                || !ReadNumber(fields[2], out ulong? elapsedMs) || elapsedMs > uint.MaxValue
+                || !ReadNumber(fields[4], out ulong? video) || !video.HasValue
+                || !ReadNumber(fields[5], out ulong? audio) || !audio.HasValue
+                || !ReadNumber(fields[6], out ulong? sdkVideo) || !ReadNumber(fields[7], out ulong? sdkAudio)) return null;
+
+            // Match STARTUP_* in the native ABI. The last observed milestone
+            // can precede the point that actually failed.
+            string milestone = fields[1] switch {
+                "" => "No native startup milestone was observed",
+                "1" => "Native worker started",
+                "2" => "GStreamer initialized",
+                "3" => "Media pipeline created",
+                "4" => "Media pipeline began entering PLAYING",
+                "5" => "Media pipeline returned from entering PLAYING",
+                "6" => "Capture input became ready",
+                "7" => "SDK accepted its first frame",
+                _ => null
+            };
+            if (milestone == null || (fields[1].Length == 0 && elapsedMs.HasValue)) return null;
+            string when = elapsedMs.HasValue ? FormattableString.Invariant($" at {elapsedMs} ms") : "";
+            string readiness = fields[3] == "1" ? "ready" : "unavailable";
+            string sdkVideoCount = sdkVideo?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+            string sdkAudioCount = sdkAudio?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+            return FormattableString.Invariant($"{milestone}{when}. Native input was {readiness} at failure. Native inputs accepted video {video}, audio {audio}. SDK accepted video {sdkVideoCount}, audio {sdkAudioCount}.");
+        }
+
+        private static bool ReadNumber(string field, out ulong? value)
+        {
+            value = null;
+            if (field.Length == 0) return true;
+            if (!ulong.TryParse(field, NumberStyles.None, CultureInfo.InvariantCulture, out ulong parsed)) return false;
+            value = parsed;
+            return true;
         }
 
         // Preserve the public RecordingSessionClient entry point while keeping
