@@ -36,6 +36,16 @@ try {
   # just candidate policy. The child must prove at least two frames at 1 FPS.
   $r=Invoke-BoundedProcess "$runtime/bin/native-proof.exe" @('encode',"$evidence/one-fps.mkv",'3','640','360','1') $evidence "$evidence/encoder-selection-one-fps.log" 30 $envs -MinimalEnvironment
   if($r.ExitCode){throw "Generated 1 FPS encoder selection failed: $($r.Log)"};$results+=@{name='encoder-selection-one-fps';exitCode=0;log=$r.Log}
+  # Use the actual child probe with Media Foundation absent. The fallback
+  # must produce both tracks with only the packaged software encoders.
+  $software="$evidence/software";$softwarePlugins="$software/plugins"
+  New-Item -ItemType Directory $softwarePlugins | Out-Null
+  Get-ChildItem "$runtime/plugins" -File | Where-Object Name -ne 'gstmediafoundation.dll' | Copy-Item -Destination $softwarePlugins
+  $softwareEnv=Get-PrivateRuntimeEnvironment $runtime $software -Region 'eu-west-1'
+  $softwareEnv.GST_PLUGIN_SYSTEM_PATH=$softwareEnv.GST_PLUGIN_SYSTEM_PATH_1_0=$softwarePlugins
+  $r=Invoke-BoundedProcess "$runtime/bin/native-proof.exe" @('check-encoder','openh264enc','1280','720','30','1800','2000','30') $software "$software/probe.log" 10 $softwareEnv -MinimalEnvironment
+  if($r.ExitCode){throw "Generated software encoder pair failed without Media Foundation: $($r.Log)"}
+  $results+=@{name='encoder-software-without-media-foundation';exitCode=0;log=$r.Log}
   $plugins="$evidence/plugins";New-Item -ItemType Directory $plugins | Out-Null
   Get-ChildItem "$runtime/plugins" -File | Where-Object Name -ne 'gstkvssink.dll' | Copy-Item -Destination $plugins
   Copy-Item "$Private/build-producer-flat/offline/gstkvssink.dll" $plugins

@@ -32,11 +32,19 @@ bool hardware(const std::string& name) {
     if (factory) gst_object_unref(factory);
     return result;
 }
+bool software_available() {
+    auto* video = gst_element_factory_find(SoftwareVideo);
+    auto* audio = gst_element_factory_find(SoftwareAudio);
+    const bool available = video && audio;
+    if (video) gst_object_unref(video);
+    if (audio) gst_object_unref(audio);
+    return available;
+}
 std::filesystem::path helper_path() {
     HMODULE module = nullptr;
     // Resolve beside this exact DLL/EXE, never through PATH or the caller's cwd.
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-        reinterpret_cast<LPCWSTR>(&select_hardware), &module)) return {};
+        reinterpret_cast<LPCWSTR>(&select), &module)) return {};
     wchar_t path[32768];
     const auto length = GetModuleFileNameW(module, path, 32768);
     if (!length || length >= 32768) return {};
@@ -107,8 +115,7 @@ ProbeResult run_probe(const std::filesystem::path& executable, const std::wstrin
 std::string choose_candidates(const std::vector<std::string>& candidates, const Probe& probe,
     uint32_t totalMs, uint32_t candidateMs, Cancelled cancelled, void* context) {
     const auto deadline = Steady::now() + std::chrono::milliseconds(totalMs);
-    // Bound startup work independently of driver/adapter count. A failed check
-    // never grants a new deadline or permits a software encoder fallback.
+    // Bound hardware startup work independently of driver/adapter count.
     size_t attempted = 0;
     for (const auto& candidate : candidates) {
         if (!factory_name(candidate)) continue;
@@ -122,7 +129,7 @@ std::string choose_candidates(const std::vector<std::string>& candidates, const 
     return {};
 }
 
-std::string select_hardware(uint32_t width, uint32_t height, uint32_t fps, const SbrecMediaConfigV1& config,
+std::string select(uint32_t width, uint32_t height, uint32_t fps, const SbrecMediaConfigV1& config,
     Cancelled cancelled, void* context) {
     std::vector<std::string> candidates;
     GList* features = gst_registry_get_feature_list(gst_registry_get(), GST_TYPE_ELEMENT_FACTORY);
@@ -138,18 +145,30 @@ std::string select_hardware(uint32_t width, uint32_t height, uint32_t fps, const
     });
     candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
     const auto executable = helper_path();
-    return choose_candidates(candidates, [&](const std::string& factory, uint32_t timeout) {
+    const auto probe = [&](const std::string& factory, uint32_t timeout) {
         const std::wstring arguments = L"check-encoder " + std::wstring(factory.begin(), factory.end())
             + L" " + std::to_wstring(width) + L" " + std::to_wstring(height) + L" " + std::to_wstring(fps)
             + L" " + std::to_wstring(config.videoKbps) + L" " + std::to_wstring(config.maxVideoKbps)
             + L" " + std::to_wstring(config.gopFrames);
         return run_probe(executable, arguments, timeout, cancelled, context);
-    }, 10000, 5000, cancelled, context);
+    };
+    // Proton runs a Windows player through Wine. Its Media Foundation stack
+    // may expose neither the hardware H.264 encoder nor the AAC encoder.
+    // Reserve a check for the bundled software pair within the startup budget.
+    const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+    const bool allowSoftware = ntdll && GetProcAddress(ntdll, "wine_get_version") && software_available();
+    const auto deadline = Steady::now() + std::chrono::seconds(10);
+    const auto hardwareEncoder = choose_candidates(candidates, probe, allowSoftware ? 5000 : 10000, 5000, cancelled, context);
+    if (!hardwareEncoder.empty() || !allowSoftware || (cancelled && cancelled(context))) return hardwareEncoder;
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Steady::now()).count();
+    if (remaining <= 0) return {};
+    const auto result = probe(SoftwareVideo, static_cast<uint32_t>((std::min)(remaining, 5000LL)));
+    return result == ProbeResult::Passed && Steady::now() < deadline ? SoftwareVideo : "";
 }
 
-int check_hardware(const std::string& factory, uint32_t width, uint32_t height, uint32_t fps, const SbrecMediaConfigV1& config) {
+int check(const std::string& factory, uint32_t width, uint32_t height, uint32_t fps, const SbrecMediaConfigV1& config) {
     gst_init(nullptr, nullptr);
-    if (!hardware(factory)) return 3;
+    if (factory == SoftwareVideo ? !software_available() : !hardware(factory)) return 3;
     // Same encoding configuration as capture, with generated video/tone and
     // discard sinks only. Prove actual output and clean teardown, not metadata.
     // The public profile permits 1 FPS. Keep the configured rate, but generate

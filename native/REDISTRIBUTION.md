@@ -22,6 +22,9 @@ The pinned GStreamer Windows distribution supplies development and runtime
 libraries. Packaging copies its license inventory and `versions.txt`, alongside
 AWS/log4cplus/ThreadPool notices. Selected libraries/plugins include LGPL-family
 GStreamer/GLib components, curl, OpenSSL, libffi, pcre2, orc, zlib and bzip2.
+The Proton fallback adds OpenH264 and VO AAC from that distribution. Include
+their exact binaries, sources, notices and applicable codec terms in the
+release review.
 The exact packaged components are determined by `runtime/inventory.json`, not by
 the presence of extra notices. GStreamer corresponding-source/build-material and
 replacement rights must be addressed for the exact released binaries. Official

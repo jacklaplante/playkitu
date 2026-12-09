@@ -65,16 +65,15 @@ and hung during teardown; the same machine's integrated hardware encoder worked.
 Before creating the recording pipeline, the native worker now checks available
 hardware H.264 factories in isolated, generated-only `native-proof.exe` processes.
 The first factory that emits video/audio and exits cleanly is used for capture.
-Software factories are excluded. No desktop, game, microphone, AWS SDK sink or
-credentials enter these checks. This does not prove that every later workload or
-GPU/driver will remain healthy.
+No desktop, game, microphone, AWS SDK sink or credentials enter these checks.
+A passing check proves that the encoder started with the generated workload.
 
 Each candidate has at most five seconds, the whole selection has ten seconds,
 and at most four hardware factories are attempted. Existing recording startup
 deadlines still apply. Cancel/stop kills only this generated-only process job,
 including any plugin scanner it owns; it never terminates the live SDK worker.
-If no candidate passes, initialization fails rather than selecting an untested
-encoder. Checks add startup latency, especially when the first driver stalls.
+If no candidate passes, initialization fails. Checks add startup latency,
+especially when the first driver stalls.
 
 The recording DLL and `bin/native-proof.exe` must be updated together. The
 packager inventories both and records encoder-selection source/helper hashes.
@@ -90,6 +89,18 @@ alone does not reproduce a driver stall.
 `test.ps1 -GeneratedMedia` also encodes at the minimum supported 1 FPS through
 real candidate selection. That probe generates two seconds at the configured
 rate so it can verify two output frames without changing the five-second limit.
+
+### Proton software fallback
+
+When the Windows player runs under Wine or Proton and no Media Foundation pair
+passes the startup check, it can use the packaged OpenH264 and VO AAC encoders.
+The runner reserves up to five seconds of the existing ten-second selection
+budget for a generated check of both software tracks. The game pipeline uses
+the same AVC and AAC-LC output formats and the configured bitrate and GOP.
+On Windows the runner requires Media Foundation. The software path uses CPU time
+while the game is running, so measure performance on Steam Deck hardware.
+`test.ps1 -GeneratedMedia` checks the packaged software pair with the Media
+Foundation plugin removed from the private test registry.
 
 `test.ps1` runs source patch checks, configuration, region/start ownership, clock
 unit, credential/signing/redaction and lifecycle regressions without capture,

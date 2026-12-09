@@ -275,8 +275,9 @@ void worker(Run* rp) noexcept {
         // Hardware enumeration alone is not proof of a usable encoder. The
         // RX 7800 XT MFT can accept two frames then hang, including on NULL.
         // Isolate generated checks before creating kvssink/credentials so a
-        // bad driver can be retired safely and another hardware GPU selected.
-        const auto encoder=sbrec_encoder::select_hardware(r.settings.width,r.settings.height,r.settings.fps,r.mediaConfig,cancelled,&r);
+        // bad driver can be retired safely. Proton can fall back to the bundled
+        // software pair when Media Foundation cannot encode game video/audio.
+        const auto encoder=sbrec_encoder::select(r.settings.width,r.settings.height,r.settings.fps,r.mediaConfig,cancelled,&r);
         if(r.stop) throw static_cast<uint32_t>(RUN_CANCELLED);
         if(encoder.empty()) throw static_cast<uint32_t>(RUN_INIT_FAILED);
         auto description=std::string("kvssink name=kvs ")+(r.external

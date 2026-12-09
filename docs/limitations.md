@@ -21,13 +21,15 @@ old pooled streams to switch modes.
 
 ## Capture and compatibility
 
-- The recording client currently supports **Windows x86-64 only**, with Unity
-  2022.3.62f3 as the validated baseline. Other Unity versions/platforms need proof.
-  The native path depends on Windows Media Foundation/H.264 hardware encoding;
-  universal GPU/driver compatibility or a software fallback is not established.
+- The recording client uses a **Windows x86-64** player, with Unity 2022.3.62f3
+  as the validated baseline. On Windows it uses Media Foundation. Under Proton
+  or Wine, it can fall back to software H.264 and AAC when Media Foundation
+  cannot encode both tracks. Steam Deck gameplay performance and live upload
+  still need device validation.
   Native startup checks candidate hardware encoders with isolated generated
-  media before selecting one. A stalled candidate can add five seconds; selection
-  is bounded to ten seconds/four candidates and may still find no working GPU.
+  media before selecting one. Selection reserves at most ten seconds and attempts
+  up to four hardware candidates. On Proton, a packaged software candidate shares
+  that time budget. The recorder reports a startup failure if all checks fail.
   Both the native recording DLL and its matching `native-proof.exe` are required.
   A successful check does not guarantee continuous capture under later GPU load.
 - Profiles currently cap video at **1280×720, 30 FPS and 2,000 kbps**, with 48 kHz

@@ -1,5 +1,5 @@
 // B0a local synthetic proof only. No device sources, credentials, network sink,
-// production Unity capture or software H.264 fallback can be selected here.
+// or production Unity capture can be selected here.
 #include <gst/gst.h>
 #include <windows.h>
 #include <filesystem>
@@ -47,7 +47,7 @@ int run_native_proof(int argc, wchar_t** argv) {
         const int bitrate = number(argv[6], 200, 2000), maximum = number(argv[7], 200, 2000), gop = number(argv[8], 1, 60);
         if (width < 0 || height < 0 || fps < 0 || bitrate < 0 || maximum < bitrate || gop < fps || gop > 2 * fps || width % 2 || height % 2) return 2;
         SbrecMediaConfigV1 config; config.videoKbps = bitrate; config.maxVideoKbps = maximum; config.gopFrames = gop;
-        return sbrec_encoder::check_hardware(utf8(argv[2]), width, height, fps, config);
+        return sbrec_encoder::check(utf8(argv[2]), width, height, fps, config);
     }
     const bool encode = argc == 7 && !wcscmp(argv[1], L"encode");
     const bool decode = argc == 3 && !wcscmp(argv[1], L"decode");
@@ -106,9 +106,9 @@ int run_native_proof(int argc, wchar_t** argv) {
     std::string pipeline;
     if (encode) {
         SbrecMediaConfigV1 config; config.gopFrames = fps;
-        const auto encoder = sbrec_encoder::select_hardware(width, height, fps, config);
-        if (encoder.empty()) { DeleteFileW(argv[2]); std::cerr << "No usable hardware H.264 encoder\n"; return 3; }
-        std::cout << "hardware_encoder=" << encoder << std::endl;
+        const auto encoder = sbrec_encoder::select(width, height, fps, config);
+        if (encoder.empty()) { DeleteFileW(argv[2]); std::cerr << "No usable H.264/AAC encoder pair\n"; return 3; }
+        std::cout << (encoder == sbrec_encoder::SoftwareVideo ? "software_encoder=" : "hardware_encoder=") << encoder << std::endl;
         // Separate encoded AV pads are the kvssink contract. matroskamux here is
         // strictly offline validation; it is not the future AWS ingress format.
         pipeline = "matroskamux name=mux ! filesink name=file " + synthetic_media(seconds, width, height, fps, "mux.", false, &config, encoder.c_str());

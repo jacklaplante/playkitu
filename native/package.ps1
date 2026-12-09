@@ -83,7 +83,9 @@ try {
         }
     }
     $queue = [Collections.Generic.Queue[string]]::new()
-    foreach ($name in @('coreelements', 'app', 'audioconvert', 'videotestsrc', 'audiotestsrc', 'videoconvertscale', 'mediafoundation', 'videoparsersbad', 'audioparsers', 'matroska', 'd3d11', 'pango')) {
+    # Proton can lack both Media Foundation encoders. Include the paired
+    # software H.264 and AAC plugins and inventory their exact DLL closure.
+    foreach ($name in @('coreelements', 'app', 'audioconvert', 'videotestsrc', 'audiotestsrc', 'videoconvertscale', 'mediafoundation', 'openh264', 'voaacenc', 'videoparsersbad', 'audioparsers', 'matroska', 'd3d11', 'pango')) {
         $dest = "$runtime/plugins/gst$name.dll"
         Copy-Item -LiteralPath "$gst/lib/gstreamer-1.0/gst$name.dll" -Destination $dest
         $queue.Enqueue($dest)
