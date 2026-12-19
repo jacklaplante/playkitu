@@ -48,7 +48,9 @@ namespace Playkitu.Gameplay
             for (int i = 0; i < budget; i++) {
                 Line line;
                 lock (sync) { if (lines.Count == 0) break; line = lines.Dequeue(); }
-                var bytes = Encoding.UTF8.GetBytes("[callbackManagedTicks=" + line.Ticks + " frequency=" + System.Diagnostics.Stopwatch.Frequency + "] " + Redact(line.Text) + "\n");
+                // A multiline diagnostic (including player text) cannot introduce host events.
+                var message = Redact(line.Text).Replace(RecordingEvent.Prefix, "[diagnostic] ");
+                var bytes = Encoding.UTF8.GetBytes("[callbackManagedTicks=" + line.Ticks + " frequency=" + System.Diagnostics.Stopwatch.Frequency + "] " + message + "\n");
                 if (!uploader.AppendLog(bytes)) Drop(1);
             }
             int lost = Interlocked.Exchange(ref dropped, 0), shortened = Interlocked.Exchange(ref truncated, 0);

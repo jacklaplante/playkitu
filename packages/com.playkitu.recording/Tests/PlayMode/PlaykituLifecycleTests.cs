@@ -55,6 +55,28 @@ namespace Playkitu.Tests
                 factory.Runner.Hold = false;
             } finally { Object.DestroyImmediate(go); }
         }
+        [Test] public void EventsAreSessionTimedBoundedAndStopWithConsent()
+        {
+            var factory = new Factory(); var go = new GameObject("offline timeline");
+            try {
+                var host = Start(go, factory);
+                var controller = (RecordingController)Get(host, "controller");
+                factory.Clock.Seconds += 2;
+                var pos = new Vector3(-1.5f, 3, 4);
+                Assert.That(host.RecordEvent("Action", "First", "Arena", pos, "test", "+a", true), Is.True);
+                Assert.That(host.RecordEvent("Action", "bad\nline", "Arena", pos), Is.False);
+                Assert.That(host.RecordEvent("Action", "Bearer fake", "Arena", pos), Is.False);
+                Assert.That(host.RecordEvent("Action", "bad", "Arena", Vector3.positiveInfinity), Is.False);
+                var raw = Encoding.UTF8.GetString((byte[])Get(controller.Uploader, "log"), 0, (int)Get(controller.Uploader, "logLength"));
+                var item = RecordingEvent.Parse(raw.Trim());
+                Assert.That(item.Milliseconds, Is.EqualTo(controller.Timing.ElapsedNs(factory.Clock.Seconds) / 1000000));
+                Assert.That(item.X, Is.EqualTo(-1.5f)); Assert.That(item.Highlight, Is.True);
+                Assert.That(item.Span, Is.EqualTo("+a"));
+                host.Stop();
+                Assert.That(host.RecordEvent("Action", "After", "Arena", pos), Is.False);
+                factory.Runner.Hold = false;
+            } finally { Object.DestroyImmediate(go); }
+        }
         [Test] public void NativeStartupFailureAddsAllowlistedStartupDetailsBeforeDrain()
         {
             var factory = new Factory { Native = new Native { AllowRelease = 1 } };

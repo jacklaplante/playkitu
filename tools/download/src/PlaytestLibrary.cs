@@ -18,6 +18,7 @@ public sealed class PlaytestDownload
     public List<PlaybackPart> Parts { get; set; } = [];
     public List<string> Issues { get; set; } = [];
     public List<RecordingLog> Logs { get; set; } = [];
+    public int EventCount { get; set; }
     public bool IncludesVideo { get; set; } = true;
     public string? FailureCode { get; set; }
     public string? StartupDiagnostics { get; set; }
@@ -116,6 +117,7 @@ public sealed class PlaytestLibrary(IReadStore store, IMediaProbe probe, IPlayba
     {
         if (!Path.IsPathFullyQualified(output) || Directory.Exists(output) || File.Exists(output)) throw new RetrievalError("new_absolute_output_required");
         Directory.CreateDirectory(output); var result = new PlaytestDownload { SessionId = session, IncludesVideo = includeVideo };
+        var timeline = new SessionTimeline();
         try {
             var catalog = new MetadataCatalog(store, probe); string? previous = null;
             var claims = new List<ClaimDigest>(); var finished = false;
@@ -134,9 +136,10 @@ public sealed class PlaytestLibrary(IReadStore store, IMediaProbe probe, IPlayba
                     var relative = Path.GetRelativePath(output, Path.Combine(directory, log.Raw.File));
                     var file = LogFile(output, relative);
                     // MetadataCatalog verified the receipt/hash before exposing
-                    // these bounded log bytes. Interpret only the canonical finite
-                    // failure report; ordinary log/exception text remains opaque.
+                    // these bounded log bytes. Ordinary diagnostic text stays opaque.
                     foreach (var line in await File.ReadAllLinesAsync(file, ct)) {
+                        if (timeline.Events.Count < RecordingEvent.MaximumEvents && RecordingEvent.Parse(line) is { } item)
+                            timeline.Events.Add(item);
                         var failure = RecordingDiagnostics.ReadFailureLogLine(line);
                         if (failure is not null) {
                             if (failure != result.FailureCode) result.StartupDiagnostics = null;
@@ -166,6 +169,10 @@ public sealed class PlaytestLibrary(IReadStore store, IMediaProbe probe, IPlayba
                 bytes = checked(bytes + bundle.DownloadedBytes);
                 if (bytes > 16L * 1024 * 1024 * 1024) throw new RetrievalError("playtest_download_limit");
                 result.Issues.AddRange(bundle.Issues);
+                // A bad optional index must never prevent viewing the original media.
+                try { await timeline.IndexSection(directory, bundle, result.Parts.Count, ct); }
+                catch (OperationCanceledException) { throw; }
+                catch { result.Issues.Add("timeline_timing_unavailable"); }
                 foreach (var media in bundle.Media) {
                     var original = RetrievalService.LocalFile(directory, media.Media.File);
                     var preview = Path.ChangeExtension(original, ".mp4");
@@ -180,6 +187,8 @@ public sealed class PlaytestLibrary(IReadStore store, IMediaProbe probe, IPlayba
         } catch (OperationCanceledException) { result.Status = "cancelled"; result.Issues.Add("download_cancelled"); }
         catch (RetrievalError error) { result.Status = "incomplete"; result.Issues.Add(error.Code); }
         catch { result.Status = "incomplete"; result.Issues.Add("read_failed_check_owner_login"); }
+        try { await timeline.Save(output, result); }
+        catch { result.Issues.Add("timeline_unavailable"); }
         result.Issues = result.Issues.Distinct().ToList();
         await File.WriteAllTextAsync(Path.Combine(output, "playtest.json"), JsonSerializer.Serialize(result, Wire.Json), CancellationToken.None);
         return result;

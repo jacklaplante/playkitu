@@ -80,6 +80,27 @@ missing-footage warnings rather than silently stitching gaps. A whole download
 is bounded to two hours, 16 GiB of media-window transfers, and 64 ten-minute
 producer windows; metadata and individual windows retain the existing bounds.
 
+## Gameplay timeline
+
+Downloads with [host events](../../docs/unity-integration.md#optional-gameplay-timeline)
+open the timeline. Use **All playtests** to return to the library and **View
+timeline** to reopen it. Search titles and details, select a category or
+location, toggle individual lanes, or show **Highlights**. Click an event or
+drag the time ruler. Zoom to separate groups. Use the arrows for the previous
+or next filtered event, or jump ten seconds earlier to watch the lead-in.
+Location bands indicate the last reported event location. Event details give
+the host's X/Y/Z coordinates. Paired events show the elapsed time.
+
+The local `timeline.json` is derived from verified log objects and the original
+media probes. Session time starts with the recording clock after admission.
+Preview offsets estimate playback from the recorded input acquisition, encoder
+and producer clocks and each decoded span's stream time. They do not prove
+frame accuracy. Stripes show unavailable ranges at the current zoom. Missing
+or ambiguous matches never seek to adjacent footage. Up to 200,000 decoded
+spans and 32 MiB of timeline data are indexed. Original media and logs stay
+available independently. Logs-only downloads can show events without footage.
+Older sessions without event records keep their ordinary player.
+
 ## Low-level retrieval and evidence
 
 It preserves original compressed objects, hashes, receipts, timing claims, MKVs,

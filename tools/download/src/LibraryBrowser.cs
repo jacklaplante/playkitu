@@ -107,6 +107,8 @@ public static class LibraryBrowser
         var resource = typeof(LibraryBrowser).Assembly.GetManifestResourceStream("Playkitu.Retrieval.Browser.html")!;
         using var reader = new StreamReader(resource); var html = await reader.ReadToEndAsync(ct);
         app.MapGet(token + "/", () => Results.Content(html, "text/html"));
+        app.MapGet(token + "/timeline.js", () => Results.Stream(typeof(LibraryBrowser).Assembly.GetManifestResourceStream("Playkitu.Retrieval.Timeline.js")!, "text/javascript"));
+        app.MapGet(token + "/timeline.css", () => Results.Stream(typeof(LibraryBrowser).Assembly.GetManifestResourceStream("Playkitu.Retrieval.Timeline.css")!, "text/css"));
         app.MapGet(token + "/logo", () => Results.Stream(typeof(LibraryBrowser).Assembly.GetManifestResourceStream("Playkitu.Logo.png")!, "image/png"));
         app.MapGet(token + "/sessions", async (string from, string to, string? cursor, CancellationToken cancel) => {
             if (!DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first)
@@ -145,6 +147,13 @@ public static class LibraryBrowser
                 finally { job.Progress = job.Result?.Status ?? "incomplete"; gate.Release(); }
             }, CancellationToken.None);
             return Results.Json(new { jobId = id }, Wire.Json);
+        });
+        // Load only the selected session's events, never the whole library on every poll.
+        app.MapGet(token + "/timeline/{id:guid}", (Guid id) => {
+            if (!jobs.TryGetValue(id, out var job) || job.Result is not { EventCount: > 0 }) return Results.NotFound();
+            var file = RetrievalService.LocalFile(job.Directory, SessionTimeline.FileName);
+            if (new FileInfo(file).Length > SessionTimeline.MaxBytes) return Results.NotFound();
+            return Results.File(file, "application/json");
         });
         app.MapGet(token + "/jobs", () => Results.Json(jobs.Values.OrderBy(j => j.CreatedAt).Select(j => new { j.Id, j.SessionId, j.Progress, j.CreatedAt, j.ProgressAt,
             finished = j.Result is not null, result = j.Result, directory = j.Directory }), Wire.Json));

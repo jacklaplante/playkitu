@@ -36,6 +36,23 @@ namespace Playkitu.Gameplay
         // consented microphone-start path, and each result is disposed independently on stop.
         public Func<IRecordingMicrophoneSource> MicrophoneSourceFactory { get; set; }
         private int lastDeliveredObjects;
+        private int eventCount;
+        // Host events are explicit, main-thread, post-consent writes, independent
+        // of Unity's diagnostic log callback and its stack traces.
+        public bool CanRecordEvents => !stopRequested && DiagnosticLogsUploading && eventCount < RecordingEvent.MaximumEvents;
+        public bool RecordEvent(string category, string title, string area, Vector3 position,
+            string detail = "", string span = "", bool highlight = false)
+        {
+            if (!CanRecordEvents) return false;
+            try {
+                var ms = checked((int)(controller.Timing.ElapsedNs(clock.Seconds) / 1000000));
+                var line = RecordingEvent.Format(ms, category, title, area, position.x, position.y, position.z, detail, span, highlight);
+                if (line == null || RecordingLogCollector.Redact(line) != line ||
+                    !controller.Uploader.AppendLog(Encoding.UTF8.GetBytes("\n" + line + "\n"))) return false;
+                eventCount++;
+                return true;
+            } catch { return false; } // Diagnostics must never interrupt gameplay.
+        }
         public bool CanBegin => !destroyed && isActiveAndEnabled && !quit.Requested && controller == null && (retirement == null || retirement.OwnershipReleased);
         public float GameGain { get => gameGain; set { gameGain = RecordingMicrophone.ClampGain(value); if (capture != null) capture.GameGain = gameGain; } }
         public float MicrophoneGain { get => microphoneGain; set { microphoneGain = RecordingMicrophone.ClampGain(value); if (capture != null) capture.MicrophoneGain = microphoneGain; } }
@@ -64,7 +81,7 @@ namespace Playkitu.Gameplay
                 profile = frozenProfile ?? throw new ArgumentNullException(nameof(frozenProfile));
                 GameGain = profile.GameGain; MicrophoneGain = profile.MicrophoneGain; lastDeliveredObjects = 0;
                 runtime = Path.GetFullPath(runtimeDirectory); began = clock.Seconds;
-                microphoneConsent = optionalMicrophoneConsent; stopRequested = false; Failure = null;
+                microphoneConsent = optionalMicrophoneConsent; stopRequested = false; Failure = null; eventCount = 0;
                 retirement = null; retainedMedia = default; lastSnapshot = null; health = null;
                 microphoneFailure = RecordingMicrophoneFailure.None; lastNativeError = null; lastDegraded = false; lastReportedFailure = null;
                 controller = new RecordingController(clock, factory, new RecordingBuild(buildVersion, playerDisplayName: playerDisplayName), profile.Upload);

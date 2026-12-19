@@ -18,6 +18,24 @@ If your game uses assembly definitions, put its adapter in a separate assembly r
 
 ## Consent and API
 
+### Optional gameplay timeline
+
+Disclose gameplay events and in-game positions alongside the required recording
+consent. Call `recorder.RecordEvent(category, title, area, position, detail, span, highlight)`
+on the main thread for confirmed actions. Use stable area coordinates and
+developer-owned labels only. Never pass chat, user-generated names, credentials
+or personal identifiers. The recorder supplies session elapsed time. It rejects
+invalid fields and writes only while the consented uploader is active. Explicit
+host events are independent of Unity log collection, including in the Editor.
+
+The last three arguments default to an empty detail, an empty span and false.
+Pair `+id` and `-id` in one category with a session-unique ID for a duration.
+Unpaired events remain individual markers. Mark major events as highlights.
+Category, title, area, detail and span allow 24, 100, 100, 320 and 32 characters
+respectively. Avoid control characters and pipes. Coordinates are rounded to
+tenths. False means skipped. Do not retry or delay gameplay for diagnostics.
+See [timeline playback](../tools/download/README.md#gameplay-timeline).
+
 Provide a fresh unchecked required checkbox disclosing game-view/game-audio capture and diagnostic uploads. Microphone consent is a separate unchecked choice.
 
 When the host also uses the microphone for live voice chat, set

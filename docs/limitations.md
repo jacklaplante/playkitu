@@ -4,6 +4,15 @@ playkitu is experimental and source-first. These limits affect whether a tester
 gets useful footage; they are not just implementation details. Defaults below
 describe the maintained source, not the state of a particular AWS installation.
 
+## Gameplay timeline
+
+The optional timeline accepts up to 8,192 events per recording and shares the
+diagnostic upload and shutdown budgets. Failed or missing uploads can omit
+events or one end of an encounter. Only instrumented games supply events.
+Browser seeking is estimated from recorded clocks and decoded media spans.
+Missing or conflicting evidence can leave a searchable event without a video
+match. See [integration](unity-integration.md#optional-gameplay-timeline).
+
 ## Capacity and admission
 
 | Limit | Current behavior | Changing it |

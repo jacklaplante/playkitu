@@ -20,6 +20,59 @@ public sealed class PlaytestLibraryTests
     [SetUp] public void Setup() { root = Path.Combine(Path.GetTempPath(), "playkitu-library-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root); }
     [TearDown] public void Cleanup() { Directory.Delete(root, true); }
 
+    [TestCase("normal", 2)]
+    [TestCase("origin", 0)]
+    [TestCase("encoded", 0)]
+    [TestCase("reset", 0)]
+    public async Task TimelineRequiresConsistentAcquisitionAndProducerClocks(string fault, int count)
+    {
+        var (store, index, probe) = SelectedMappingTests.NavigationSource(fault);
+        var run = index["producerRuns"]![0]!;
+        run["epoch"] = 0;
+        run["applicationAcquisitionStart"] = new System.Text.Json.Nodes.JsonObject {
+            ["status"] = "estimated", ["producerRunId"] = FixtureStore.Run.ToString("D"), ["epoch"] = 0,
+            ["inputPtsNs"] = 0, ["sessionElapsedEstimateNs"] = 1500000000
+        };
+        store.Ready(index);
+        store.Add("log", 0, System.Text.Encoding.UTF8.GetBytes(RecordingEvent.Format(1510, "Action", "Test", "Arena", 1, 2, 3) + "\n"));
+        var output = Path.Combine(root, "preview");
+        var result = await new PlaytestLibrary(store, probe, new Converter()).DownloadAsync(FixtureStore.Id, output, _ => { }, default);
+        Assert.That(result.EventCount, Is.EqualTo(1));
+        Assert.That(result.Parts.Count, Is.EqualTo(1));
+        using var data = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(output, SessionTimeline.FileName)));
+        var spans = data.RootElement.GetProperty("spans");
+        Assert.That(spans.GetArrayLength(), Is.EqualTo(count));
+        if (count != 0) Assert.That(spans[0].GetProperty("start").GetDouble(), Is.EqualTo(1.5));
+    }
+
+    [Test] public void TimelinePreservesDecodedHolesAndLargeProducerTimes()
+    {
+        var timeline = new SessionTimeline();
+        using var spans = JsonDocument.Parse("""
+            [{"firstPtsNs":"1800000000000000000","observedEndPtsNs":"1800000001000000000","firstStreamNs":"0","observedEndStreamNs":"1000000000"},
+             {"firstPtsNs":"1800000002000000000","observedEndPtsNs":"1800000003000000000","firstStreamNs":"2000000000","observedEndStreamNs":"3000000000"},
+             {"firstPtsNs":"1800000003000000000"}]
+            """);
+        timeline.AddSpans(3, 1799999990000000000m, spans.RootElement);
+        Assert.That(timeline.Spans, Is.EqualTo(new[] { new PlaybackSpan(3, 10, 11, 0), new PlaybackSpan(3, 12, 13, 2) }));
+    }
+
+    [Test] public async Task LogOnlyTimelineIgnoresMalformedLinesAndSortsBySessionClock()
+    {
+        var store = new FixtureStore();
+        string line = RecordingEvent.Format(8000, "Activity", "Won", "Arena", 0, 0, -3.5f, "", "-match", true);
+        store.Add("log", 0, System.Text.Encoding.UTF8.GetBytes($"other diagnostics\n{line}\n{line}|extra\n{RecordingEvent.Prefix}bad\n"));
+        store.Add("log", 1, System.Text.Encoding.UTF8.GetBytes(RecordingEvent.Format(300, "Activity", "Start", "Arena", 0, 0, 0, "", "+match") + "\n"));
+        var result = await new PlaytestLibrary(store, new FixtureProbe(), new Converter())
+            .DownloadAsync(FixtureStore.Id, Path.Combine(root, "events"), _ => { }, default, false);
+        Assert.That(result.EventCount, Is.EqualTo(2));
+        using var data = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "events", SessionTimeline.FileName)));
+        var events = data.RootElement.GetProperty("events");
+        Assert.That(events[0].GetProperty("milliseconds").GetInt32(), Is.EqualTo(300));
+        Assert.That(events[1].GetProperty("z").GetDouble(), Is.EqualTo(-3.5));
+        Assert.That(data.RootElement.GetProperty("spans").GetArrayLength(), Is.Zero);
+    }
+
     [Test] public async Task MetadataDownloadReportsFileProgressWithinASinglePage()
     {
         var store = new FixtureStore();
@@ -211,6 +264,7 @@ public sealed class PlaytestLibraryTests
         var f = new FixtureStore(); f.Ready();
         string uploadedLog = "Uploaded log contents\n" + RecordingDiagnostics.FailureLogPrefix + "native_startup_timeout\n"
             + RecordingDiagnostics.StartupLogPrefix + "native_startup_timeout|4|270|0|0|0||\n";
+        uploadedLog += RecordingEvent.Format(2500, "Activity", "Finished", "Arena", 1, 2, 3) + "\n";
         f.Add("log", 3, System.Text.Encoding.UTF8.GetBytes(uploadedLog));
         var lib = new PlaytestLibrary(f, new FixtureProbe(), new Converter());
         using var stop = new CancellationTokenSource(); var ready = new TaskCompletionSource<string>();
@@ -244,6 +298,10 @@ public sealed class PlaytestLibraryTests
             Assert.That(done, Is.True);
             using var finishedJobs = JsonDocument.Parse(await http.GetStringAsync("jobs"));
             var job = finishedJobs.RootElement[0];
+            Assert.That(job.GetProperty("result").GetProperty("eventCount").GetInt32(), Is.EqualTo(1));
+            Assert.That(job.GetProperty("result").TryGetProperty("events", out _), Is.False);
+            using var timeline = JsonDocument.Parse(await http.GetStringAsync($"timeline/{id}"));
+            Assert.That(timeline.RootElement.GetProperty("events")[0].GetProperty("title").GetString(), Is.EqualTo("Finished"));
             Assert.That(job.GetProperty("progressAt").GetDateTimeOffset(), Is.GreaterThanOrEqualTo(job.GetProperty("createdAt").GetDateTimeOffset()));
             Assert.That(finishedJobs.RootElement[0].GetProperty("result").GetProperty("failureCode").GetString(), Is.EqualTo("native_startup_timeout"));
             Assert.That(job.GetProperty("result").GetProperty("startupDiagnostics").GetString(), Does.Contain("entering PLAYING at 270 ms"));
