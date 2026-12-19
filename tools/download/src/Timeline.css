@@ -35,6 +35,7 @@ font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:va
 #gap{color:#efe6f8;text-align:center;max-width:340px;padding:24px}
 #gap .i{width:35px;height:35px;margin:0 auto 12px;color:#ffc367}
 #gap b{font-size:18px}#gap p{color:#c5b9d0;font-size:13px;margin-top:5px}
+#gap .pill{color:#4b2f61}
 .readout{display:flex;align-items:center;gap:12px;padding:10px 14px;background:#291d38;font-size:12px;color:#e7ddee}
 .readout .i{color:#ffca75;width:15px;height:15px}
 #stamp{color:#ffcf7e;font-size:14px;font-weight:620}

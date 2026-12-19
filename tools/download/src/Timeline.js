@@ -29,7 +29,8 @@ function createTimeline($, api, currentPart, showPart) {
     review.innerHTML = `
       <div class="upper">
         <div class="player card">
-          <div class="stage" id="stage"><div id="gap" hidden>${icon('gap')}<b id="gapTitle"></b><p id="gapNote"></p></div></div>
+          <div class="stage" id="stage"><div id="gap" hidden>${icon('gap')}<b id="gapTitle"></b><p id="gapNote"></p>
+            <button class="pill" id="watchPart">Watch part separately</button></div></div>
           <div class="readout"><span id="stamp" class="numbers"></span>${icon('pin')}<span id="sync"></span>
             <button class="ic" id="previousEvent" title="Previous filtered event" aria-label="Previous event">${icon('prev')}</button>
             <button class="ic" id="nextEvent" title="Next filtered event" aria-label="Next event">${icon('next')}</button>
@@ -88,7 +89,7 @@ function createTimeline($, api, currentPart, showPart) {
         review.classList.toggle('hidden',!show);
         back.hidden = !show;
         open.hidden = show || !data;
-        video.hidden = false;
+        video.hidden = show && !$('gap').hidden;
         const parent = show ? $('stage') : $('playback');
         if (video.parentNode !== parent) parent.prepend(video);
         if (show) { draw(); update(t,chosen,true); }
@@ -99,6 +100,7 @@ function createTimeline($, api, currentPart, showPart) {
         generation++;
         cancelAnimationFrame(frame);
         job = data = chosen = pending = drag = null;
+        $('gap').hidden = true;
         tip.hidden = true;
         mode(false);
         list.replaceChildren();
@@ -231,14 +233,18 @@ function createTimeline($, api, currentPart, showPart) {
             pos.innerHTML = icon('pin');
             pos.append(`X ${e.x}   ·   Y ${e.y}   ·   Z ${e.z}`);
             detail.append(pos);
-            if (intervals.length) {
-                const bar = node('div','bar'), lead = node('button','pill');
-                lead.innerHTML = icon('replay')+'10s before';
-                lead.onclick = () => seek(Math.max(0,e.at-10));
-                bar.append(lead);
-                if (e.until != null || e.since != null) {
+            if (intervals.length || duration != null) {
+                const bar = node('div','bar');
+                if (intervals.length) {
+                    const lead = node('button','pill');
+                    lead.innerHTML = icon('replay')+'10s before';
+                    lead.onclick = () => seek(Math.max(0,e.at-10));
+                    bar.append(lead);
+                }
+                if (duration != null) {
                     const jump = node('button','pill',e.until!=null?'Jump to end':'Jump to start');
-                    jump.onclick = () => seek(e.until??e.since);
+                    jump.onclick = () => seek(e.until??e.since,visible.find(other=>other.category===e.category &&
+                        other.at===(e.until??e.since) && other.span.slice(1)===e.span.slice(1)));
                     bar.append(jump);
                 }
                 detail.append(bar);
@@ -430,15 +436,21 @@ function createTimeline($, api, currentPart, showPart) {
         video.pause();
         video.hidden=true;
         $('gap').hidden=false;
+        $('watchPart').hidden=!job.result.parts[currentPart()]?.preview;
         $('gapTitle').textContent=intervals.length?'No footage at '+time(t):'Event timeline only';
         $('gapNote').textContent=intervals.length?'No unique video match. The event and its position are still available.':
-            job.result.parts.length?'Video timing is unavailable. Use the part controls to watch separately.':'Download the recording to check for matching footage.';
+            job.result.parts.length?'Video timing is unavailable.':'Download the recording to check for matching footage.';
     }
     function partChanged() {
         pending=null;
         video.hidden=false;
         $('gap').hidden=true;
     }
+    $('watchPart').onclick=()=>{
+        partChanged();
+        sync();
+        video.play().catch(()=>{});
+    };
     function seek(at,event,resume=!video.paused) {
         update(at,event);
         // A session time can fall between parts or in overlapping uploads.
@@ -467,7 +479,10 @@ function createTimeline($, api, currentPart, showPart) {
         const matches=partSpans[currentPart()]?.filter(s=>s.offset<=local && local<s.offset+s.end-s.start)??[];
         if (matches.length===1) {
             const s=matches[0];
-            update(s.start+local-s.offset);
+            // A boss attempt can end in the same millisecond as a death. Keep
+            // the clicked event selected through the video's seek rounding.
+            const at=Math.round((s.start+local-s.offset)*1000)/1000;
+            update(at,chosen?.at===at?chosen:undefined);
         } else {
             $('sync').textContent='Video time unmapped';
             $('needle').hidden=true;

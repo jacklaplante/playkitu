@@ -150,7 +150,8 @@ public static class LibraryBrowser
         });
         // Load only the selected session's events, never the whole library on every poll.
         app.MapGet(token + "/timeline/{id:guid}", (Guid id) => {
-            if (!jobs.TryGetValue(id, out var job) || job.Result is not { EventCount: > 0 }) return Results.NotFound();
+            if (!jobs.TryGetValue(id, out var job) || job.Result is not { EventCount: > 0 } ||
+                (File.GetAttributes(job.Directory) & FileAttributes.ReparsePoint) != 0) return Results.NotFound();
             var file = RetrievalService.LocalFile(job.Directory, SessionTimeline.FileName);
             if (new FileInfo(file).Length > SessionTimeline.MaxBytes) return Results.NotFound();
             return Results.File(file, "application/json");
