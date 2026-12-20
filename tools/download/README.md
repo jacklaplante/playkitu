@@ -95,8 +95,11 @@ The local `timeline.json` is derived from verified log objects and the original
 media probes. Session time starts with the recording clock after admission.
 Preview offsets estimate playback from the recorded input acquisition, encoder
 and producer clocks and each decoded span's stream time. They do not prove
-frame accuracy. Stripes show unavailable ranges at the current zoom. Missing
-or ambiguous matches never seek to adjacent footage. Up to 200,000 decoded
+frame accuracy. Stripes show unavailable ranges at the current zoom. Clicking
+an event in a gap jumps to the first available frame after it, including in
+a later part. The marker keeps its original time and the readout shows the
+delay until playback advances. Scrubbing preserves gaps. Ambiguous matches
+and events without a later frame stay unavailable. Up to 200,000 decoded
 spans and 32 MiB of timeline data are indexed. Original media and logs stay
 available independently. Logs-only downloads can show events without footage.
 Older sessions without event records keep their ordinary player.
@@ -114,6 +117,7 @@ From the repository root with PowerShell 7:
 ```powershell
 pwsh -NoProfile -File tools/download/prepare.ps1
 pwsh -NoProfile -File tools/download/test.ps1
+node --test tools/download/tests/Timeline.test.js
 ```
 
 The test launcher supplies empty isolated AWS configuration and fake process

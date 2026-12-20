@@ -1,3 +1,18 @@
+// Preview spans are sorted by session start, with exclusive ends. An event
+// between frames can use the next decoded frame, even in another part. Keep
+// free scrubbing exact and never choose between conflicting video matches.
+function resolveTimelineSeek(intervals, at, allowNext) {
+    let match = null;
+    for (const span of intervals) {
+        if (span.end <= at) continue;
+        if (match) return span.start <= match.at ? null : match;
+        if (span.start > at && !allowNext) return null;
+        const target = Math.max(at,span.start);
+        match = {part:span.part, offset:span.offset+(target-span.start), at:target};
+    }
+    return match;
+}
+
 function createTimeline($, api, currentPart, showPart) {
     const paths = {
         timeline: "M3 6h18M3 12h18M3 18h18M8 4v4m7 2v4m-5 2v4",
@@ -69,7 +84,7 @@ function createTimeline($, api, currentPart, showPart) {
     $('title').before(back); $('meta').after(open);
     const board = $('board'), list = $('events'), tip = $('tlTip');
     let job, data, categories, visible, active, chosen, t, end, start, scale, highlights, generation = 0;
-    let pending = null, drag, lastDrawn, grouped, playingBefore, frame, intervals, partSpans;
+    let pending = null, landing, drag, lastDrawn, grouped, playingBefore, frame, intervals, partSpans;
     const time = value => {
         const s = Math.max(0,Math.floor(value)), pad = n => String(n).padStart(2,'0');
         return (s >= 3600 ? Math.floor(s/3600)+':' : '') + pad(Math.floor(s/60)%60) + ':' + pad(s%60);
@@ -99,7 +114,7 @@ function createTimeline($, api, currentPart, showPart) {
     function reset() {
         generation++;
         cancelAnimationFrame(frame);
-        job = data = chosen = pending = drag = null;
+        job = data = chosen = pending = landing = drag = null;
         $('gap').hidden = true;
         tip.hidden = true;
         mode(false);
@@ -287,7 +302,7 @@ function createTimeline($, api, currentPart, showPart) {
             band.style.padding = (right-left)*pixels>60 ? '0 8px' : '0';
             band.dataset.hint = `${time(e.at)}  ${e.area} · Jump to first event`;
             band.ariaLabel = band.dataset.hint;
-            band.onclick = () => seek(e.at);
+            band.onclick = () => seek(e.at,visible.includes(e)?e:undefined);
             strip.append(band);
         }
         grouped = [];
@@ -417,6 +432,11 @@ function createTimeline($, api, currentPart, showPart) {
         $('stamp').textContent=time(t);
         const area=data.events.findLast(e=>e.at<=t)?.area;
         $('sync').textContent=area||'Session start';
+        if (landing && landing.event === chosen) {
+            const ms=(landing.at-t)*1000;
+            const delay=ms<1?'<1 ms':ms<1000?Math.round(ms)+' ms':(ms/1000).toFixed(2)+' s';
+            $('sync').textContent='Next frame · '+delay+' later · '+area;
+        }
         if (before!==chosen || force) renderList();
         const index=visible.indexOf(chosen);
         $('previousEvent').disabled=index<0 || (index===0 && chosen.at===t);
@@ -433,6 +453,7 @@ function createTimeline($, api, currentPart, showPart) {
     $('nextEvent').onclick=()=>{const e=visible[visible.indexOf(chosen)+1];seek(e.at,e);};
 
     function missing() {
+        landing=null;
         video.pause();
         video.hidden=true;
         $('gap').hidden=false;
@@ -442,7 +463,7 @@ function createTimeline($, api, currentPart, showPart) {
             job.result.parts.length?'Video timing is unavailable.':'Download the recording to check for matching footage.';
     }
     function partChanged() {
-        pending=null;
+        pending=landing=null;
         video.hidden=false;
         $('gap').hidden=true;
     }
@@ -452,17 +473,15 @@ function createTimeline($, api, currentPart, showPart) {
         video.play().catch(()=>{});
     };
     function seek(at,event,resume=!video.paused) {
+        const target=resolveTimelineSeek(intervals,at,!!event);
+        pending=landing=null;
+        if (!target) { update(at,event); missing(); return; }
+        if (currentPart()!==target.part) showPart(target.part);
+        if (target.at>at) landing={...target,event};
         update(at,event);
-        // A session time can fall between parts or in overlapping uploads.
-        // Never substitute a neighbouring frame or concatenate file durations.
-        const matches=intervals.filter(s=>s.start<=at && at<s.end);
-        pending=null;
-        if (matches.length!==1) { missing(); return; }
-        const s=matches[0];
-        if (currentPart()!==s.part) showPart(s.part);
         $('gap').hidden=true;
         video.hidden=false;
-        pending={part:s.part,offset:s.offset+at-s.start,resume};
+        pending={...target,resume};
         applySeek();
     }
     function applySeek(){
@@ -476,6 +495,10 @@ function createTimeline($, api, currentPart, showPart) {
     function sync() {
         if (!data || review.classList.contains('hidden') || drag!=null || pending || video.hidden || video.readyState<1) return;
         const local=video.currentTime;
+        // Keep the original marker and its timing note through seeked/timeupdate.
+        // Once playback advances, follow the video clock as usual.
+        if (landing && Math.abs(local-landing.offset)<.001) return;
+        landing=null;
         const matches=partSpans[currentPart()]?.filter(s=>s.offset<=local && local<s.offset+s.end-s.start)??[];
         if (matches.length===1) {
             const s=matches[0];
